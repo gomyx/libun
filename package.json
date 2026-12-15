@@ -1,0 +1,5 @@
+{
+  "name": "libun",
+  "version": "0.1.0",
+  "description": "libun - lockfile pin for version strings, in TypeScript"
+}
