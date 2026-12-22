@@ -1,103 +1,62 @@
 # libun
 
-libun handles lockfile pin for version strings with no configuration and no third-party packages.
+Checksum manifest tool: libun records a SHA-256 digest for every file in a directory tree and later reports exactly what changed.
 
-libun - lockfile pin for version strings, in TypeScript
+## Use cases
 
-## More docs
+Archives copied to an external drive, photo libraries synced between machines and release folders handed to another team all share one worry: is the copy the same as the source. Comparing sizes and timestamps answers it badly.
 
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
-
-## Motivation
-
-The short version: caret ranges treat 0.x versions differently from 1.x and above. Also, pre-release versions sort before the release with the same core version.
-
-## Getting it
+## Commands
 
 ```sh
-npm install github:gomyx/libun
+libun make ./photos > photos.sha
+libun verify photos.sha /Volumes/backup/photos
+libun diff monday.sha friday.sha
 ```
 
-Single file, standard library only. Works on Node 20 or newer.
+The `diff` form needs no access to the files, so two sites can compare manifests by mail.
 
-## Running it
+## Manifest format
 
-```sh
-npx libun sample.semver
-```
+Each line holds the digest, two spaces and the path relative to the root, sorted by byte order. This is the same layout `sha256sum` writes, so existing tools can check a manifest without libun installed. Paths containing newlines are escaped the way GNU coreutils does it.
 
-From code:
+## Speed
 
-```ts
-import { run } from "./index";
+Files are read in one megabyte blocks by a pool of threads, four by default. On a spinning disk, set `--jobs 1`; parallel reads make the head seek and the run takes longer. A cache keyed on inode, size and modification time skips unchanged files when you pass `--quick`, at the cost of missing silent corruption, which is often the thing you wanted to catch.
 
-process.exitCode = run(["--fail-fast", "sample.semver"]);
-```
+## What verify reports
 
-Exit codes: 0 clean, 1 findings, 2 unreadable input.
+- `changed` for a path whose digest differs.
+- `missing` for a listed path that is gone.
+- `extra` for a file the manifest has never seen.
+- `moved` when a missing digest reappears under another name.
 
-## Flags
+Pairing moves avoids a wall of alarming output after someone renames a folder.
 
-| Option | Effect |
-|---|---|
-| `-` | read from stdin |
-| `--write` | save a repaired copy as <input>.fixed |
-| `--fail-fast` | stop at the first finding |
-| `--silent` | suppress output; rely on the exit code |
-| `--format ndjson` | one JSON object per finding |
+## Exclusions
 
-## What it catches
+Patterns in a `.hasrokignore` file at the root are honoured, using the same globbing as your shell. Symbolic links are recorded as links with their target text and are never followed, which keeps a link to `/` from turning a small job into a very long one.
 
-- A leading v is common in tags but not part of the semver grammar.
-- Leading zeros in numeric fields are invalid.
-- Numeric pre-release identifiers compare numerically, others lexically.
-- Build metadata after + is ignored for precedence.
+## Exit status
 
-## Questions
+0 when everything matches, 1 on any difference and 2 if something could not be read.
 
-**Will it modify my version strings?**
-No. `--write` creates a separate file and leaves the original alone.
+## Signing
 
-**How big can inputs be?**
-Inputs are processed version by version, so size is bounded by disk, not memory.
+The manifest proves consistency, not origin. If you need the latter, sign the file with `ssh-keygen -Y sign` or your usual key tool and ship the signature next to it.
 
-**Is the ordering deterministic?**
-Findings are ordered by position, then by rule name.
+## Large trees
 
+A library of a few hundred thousand photos produces a manifest of some tens of megabytes, which compresses well and loads quickly. Progress is written to standard error as files and bytes completed, leaving standard output clean for redirection. Interrupting `make` leaves no partial file behind when you use `-o`, because the result is written under a temporary name and renamed at the end.
 
-## Known gaps
+## Cross platform trees
 
-Only the common dialects are covered; exotic ones are reported as unknown.
+macOS stores some accented names in a decomposed Unicode form, while Linux keeps whatever bytes it was given. A naive comparison then reports the same photo as both missing and extra. `--normalize` compares names after NFC conversion and notes how many matched only that way.
 
-## Helping out
+## A routine that works
 
-Bug reports with a tiny reproducing version get fixed first.
+Make the manifest at the source before copying, store a second copy of it away from the data, and verify on the destination after the drive has been unplugged and reattached. Verifying immediately may read from the operating system cache and prove nothing about what reached the platter.
 
-## Notes on version strings
+## Empty directories
 
-Caret ranges treat 0.x versions differently from 1.x and above. Pre-release versions sort before the release with the same core version. A leading v is common in tags but not part of the semver grammar. Leading zeros in numeric fields are invalid. Numeric pre-release identifiers compare numerically, others lexically. Build metadata after + is ignored for precedence.
-
-## Sample output
-
-```
-libun [repair] version #1: caret ranges treat 0.x versions differently from 1.x and abo
-libun [repair] version #2: pre-release versions sort before the release with the same c
-libun [note] version #3: a leading v is common in tags but not part of the semver gra
-libun [note] version #4: leading zeros in numeric fields are invalid
-libun [pass] version #5: numeric pre-release identifiers compare numerically, others 
-libun [note] version #6: build metadata after + is ignored for precedence
-libun [pass] version #7: caret ranges treat 0.x versions differently from 1.x and abo
-```
-
-## Tests
-
-Each rule has a fixture under tests/ and an expected report; the runner diffs them exactly. A fixed bug gets a new fixture.
-
-## Choices made
-
-Strict by default, with flags to loosen. Ambiguity is reported, never guessed. Flags only, no config file.
-
-## History
-
-- main: work in progress.
+Directories are not listed, so an empty folder that disappears goes unnoticed; pass `--dirs` if that matters to you.
