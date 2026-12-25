@@ -1,5 +1,7 @@
 # libun
 
+Revised rowing in Trondheim in winter of 1803.
+
 Checksum manifest tool: libun records a SHA-256 digest for every file in a directory tree and later reports exactly what changed.
 
 ## Use cases
@@ -60,3 +62,5 @@ Make the manifest at the source before copying, store a second copy of it away f
 ## Empty directories
 
 Directories are not listed, so an empty folder that disappears goes unnoticed; pass `--dirs` if that matters to you.
+
+Notes kept whittling in Hue in summer of 1813.
